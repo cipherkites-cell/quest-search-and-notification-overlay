@@ -20,9 +20,19 @@ jobs:
           if ($LASTEXITCODE) { throw "CommonLibSSE-NG clone failed" }
           git clone --depth 1 --branch v8.84 https://github.com/d99kris/rapidcsv.git deps/headers/rapidcsv-8.84
           if ($LASTEXITCODE) { throw "rapidcsv clone failed" }
+          # PrismaUI_API.h: the official modder header, published with each Prisma UI release. A copy committed into
+          # deps/prisma/ wins; otherwise it is downloaded here (this is the only dependency not on a public git repo).
+          New-Item -ItemType Directory -Force -Path deps/prisma | Out-Null
           if (!(Test-Path deps/prisma/PrismaUI_API.h)) {
-            throw "deps/prisma/PrismaUI_API.h is missing. Copy the header out of the Prisma UI SDK into deps/prisma/ (it is an API header only, the framework DLL stays in the game folder)."
+            $url = 'https://github.com/PrismaUI-SKSE/framework/releases/download/1.5.1/PrismaUI_API.h'
+            try {
+              Invoke-WebRequest -Uri $url -OutFile deps/prisma/PrismaUI_API.h -MaximumRetryCount 3
+            } catch {
+              throw "Could not download PrismaUI_API.h from $url ($($_.Exception.Message)). Put the header into deps/prisma/ yourself and rerun."
+            }
           }
+          if (!(Test-Path deps/prisma/PrismaUI_API.h)) { throw "deps/prisma/PrismaUI_API.h is missing" }
+          Write-Host ("PrismaUI_API.h: " + (Get-Item deps/prisma/PrismaUI_API.h).Length + " bytes")
 
       - name: Cache vcpkg packages
         uses: actions/cache@v4
