@@ -7,6 +7,11 @@
 
 namespace
 {
+    // Same values Capture.cpp uses for its own Readable(): MEMORY_BASIC_INFORMATION.state / .protect masks.
+    constexpr std::uint32_t kMemCommit = 0x1000;
+    constexpr std::uint32_t kPageNoAccess = 0x01;
+    constexpr std::uint32_t kPageGuard = 0x100;
+
     const std::unordered_map<std::uint64_t, std::size_t>& Table()
     {
         static const auto table = [] {
