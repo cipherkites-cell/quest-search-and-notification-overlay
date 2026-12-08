@@ -57,15 +57,16 @@ namespace QSO::InputHook
         }
 
         // The ControlMap context stack, or nullptr if it looks wrong (a layout mismatch): then J stays vanilla
-        // instead of reading through a junk pointer.
+        // instead of reading through a junk pointer. GetRuntimeData() is the CommonLibSSE-NG accessor that picks the
+        // 1.5.97 / 1.6.1130+ member offsets at run time (0xE8 before 1.6.1130, 0xF0 after); the class member itself
+        // only exists in single-runtime builds, so a dual SE+AE build must go through it.
         const RE::BSTArray<RE::ControlMap::InputContextID>* ContextStack()
         {
-            static_assert(sizeof(RE::ControlMap) == 0x130, "build must define SKYRIM_SUPPORT_AE (AE layout)");
             const auto controlMap = RE::ControlMap::GetSingleton();
             if (!controlMap) {
                 return nullptr;
             }
-            const auto& stack = controlMap->contextPriorityStack;
+            const auto& stack = controlMap->GetRuntimeData().contextPriorityStack;
             const auto  size = stack.size();
             if (size == 0 || size > 64 || stack.data() == nullptr) {
                 static std::atomic<bool> warned{ false };
@@ -247,6 +248,15 @@ namespace QSO::InputHook
 
         void ResolveGameMenu()
         {
+            // 1.5.0-SE: these two are AE Address Library IDs (1.6.1170 / 1.7.104). 1.5.97 numbers its database
+            // differently, and a same-numbered SE entry is some other function or global, so calling it would be a
+            // crash. On SE the game menu stays off and the documented fallbacks take over (a hold of Start acts as a
+            // tap, the page hides its System / General Stats entries).
+            if (!REL::Module::IsAE()) {
+                logger::warn("Game menu: OpenQuestsJournal / saved tab IDs are AE-only (not mapped for SE 1.5.97); "
+                             "hold Start acts as a tap and the System / General Stats entries are hidden.");
+                return;
+            }
             std::uint64_t openOff = 0;
             std::uint64_t tabOff = 0;
             {
@@ -505,11 +515,12 @@ namespace QSO::InputHook
         //   OpenQuestsJournal on the key-down; read from the 1.6.1170 code 2026-12-02). Whatever stops vanilla J stops
         //   the overlay too. The vtable slot differs (1.6.1170: 5, 1.7.104: 7), so it is found by the function's ID.
         //   Missing ID or slot: the 1.3.2 early read stays (logged).
+        //   1.5.0-SE: the vtable comes from CommonLib's VTABLE_MenuOpenHandler (SE 269538 / AE 215783); the ID check
+        //   below is AE-only and SE hooks the CommonLib slot unchecked.
         // - A custom key (iHotkey, bInterceptJournalKey=0) has no game handler: a plain input sink registered after the
         //   game's own sees it only when no mod held it back. It is no longer hidden from the game (README).
         // The early hook still owns everything while the overlay is open, and the release of a pad Start press.
-        constexpr std::uint64_t kMenuOpenVtableID = 215783;  // MenuOpenHandler vtable
-        constexpr std::uint64_t kMenuOpenButtonID = 52249;   // MenuOpenHandler::ProcessButton
+        constexpr std::uint64_t kMenuOpenButtonID = 52249;   // MenuOpenHandler::ProcessButton (AE ID)
         std::atomic<bool>       g_lateHook{ false };
         // Review fix: the key-down that opened the overlay late already reached other sinks (SKSE OnKeyDown, other
         // mods), so the rest of that press (held / up) must reach them too, or a mod sees a key that never comes up.
@@ -565,36 +576,50 @@ namespace QSO::InputHook
 
         void InstallLateHook()
         {
-            std::uint64_t vtOff = 0;
+            // 1.5.0-SE: the vtable itself comes from CommonLib's VTABLE_MenuOpenHandler, which resolves the SE (269538)
+            // or AE (215783) Address Library entry per runtime, so SE needs no extra ID here. Only the AE identity
+            // check (52249) is AE-only: SE 1.5.97 numbers its database differently, and a same-numbered SE entry would
+            // be some other function. Without it the slot is taken exactly as CommonLib defines it (5, or 7 from
+            // 1.7.99 on, where two virtuals were added before ProcessButton).
+            const auto base = REL::Module::get().base();
             std::uint64_t fnOff = 0;
-            {
+            if (REL::Module::IsAE()) {
                 const REL::Offset2ID ids;  // never fatal on a missing ID (unlike REL::ID)
                 for (const auto& m : ids) {
-                    if (m.id == kMenuOpenVtableID) {
-                        vtOff = m.offset;
-                    } else if (m.id == kMenuOpenButtonID) {
+                    if (m.id == kMenuOpenButtonID) {
                         fnOff = m.offset;
                     }
                 }
             }
-            const auto base = REL::Module::get().base();
-            if (vtOff == 0 || fnOff == 0) {
-                logger::warn("Journal key: Address Library ID {} or {} is missing on this game version; J is read early "
-                             "(as in 1.3.2), so it can open the overlay while another mod's window holds the keyboard.",
-                    kMenuOpenVtableID, kMenuOpenButtonID);
-                return;
-            }
-            const auto vtable = reinterpret_cast<const std::uintptr_t*>(base + vtOff);
-            // Only the one known slot (review: a scan could match a neighbouring vtable): 5, or 7 from 1.7.99 on (two
-            // virtuals were added before it; CommonLib's kAE1799AddedVFuncCount). Checked 1.6.1170: 5, 1.7.104: 7.
+            REL::Relocation<std::uintptr_t> vt{ RE::VTABLE_MenuOpenHandler[0] };
+            const auto vtOff = vt.address() - base;
+            const auto vtable = reinterpret_cast<const std::uintptr_t*>(vt.address());
             const std::size_t slot = REL::Module::get().version() >= REL::Version(1, 7, 99, 0) ? 7 : 5;
-            if (vtable[slot] != base + fnOff) {
-                logger::warn("Journal key: MenuOpenHandler::ProcessButton (SkyrimSE+{:X}) is not in slot {} of its vtable "
-                             "(SkyrimSE+{:X}) (another mod hooked it first?); J is read early, as in 1.3.2.",
-                    fnOff, slot, vtOff);
-                return;
+            if (REL::Module::IsAE()) {
+                if (fnOff == 0) {
+                    logger::warn("Journal key: Address Library ID {} is missing on this game version; J is read early "
+                                 "(as in 1.3.2), so it can open the overlay while another mod's window holds the keyboard.",
+                        kMenuOpenButtonID);
+                    return;
+                }
+                if (vtable[slot] != base + fnOff) {
+                    logger::warn("Journal key: MenuOpenHandler::ProcessButton (SkyrimSE+{:X}) is not in slot {} of its vtable "
+                                 "(SkyrimSE+{:X}) (another mod hooked it first?); J is read early, as in 1.3.2.",
+                        fnOff, slot, vtOff);
+                    return;
+                }
+            } else {
+                // SE has no ID to compare with: require a plausible code pointer instead of a junk/zero slot.
+                const auto entry = vtable[slot];
+                if (entry <= base || entry >= base + 0x08000000 ||
+                    *reinterpret_cast<const std::uint8_t*>(entry) == 0x00 ||
+                    *reinterpret_cast<const std::uint8_t*>(entry) == 0xFF) {
+                    logger::warn("Journal key: slot {} of the MenuOpenHandler vtable (SkyrimSE+{:X}) is not a code pointer "
+                                 "(value {:X}) (another mod hooked it first?); J is read early, as in 1.3.2.",
+                        slot, vtOff, entry);
+                    return;
+                }
             }
-            REL::Relocation<std::uintptr_t> vt{ REL::Offset(vtOff) };
             MenuOpenProcessButton::func = vt.write_vfunc(slot, MenuOpenProcessButton::thunk);
             g_lateHook = true;
             logger::info("Journal key: read late, in the game's MenuOpenHandler::ProcessButton (vtable SkyrimSE+{:X} "
