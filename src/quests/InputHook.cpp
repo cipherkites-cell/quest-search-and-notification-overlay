@@ -2,6 +2,7 @@
 #include "Boxes.h"
 #include "Overlay.h"
 #include "QuestReader.h"
+#include "SafeAccess.h"
 #include "Settings.h"
 #include "View.h"
 
@@ -520,7 +521,9 @@ namespace QSO::InputHook
         // - A custom key (iHotkey, bInterceptJournalKey=0) has no game handler: a plain input sink registered after the
         //   game's own sees it only when no mod held it back. It is no longer hidden from the game (README).
         // The early hook still owns everything while the overlay is open, and the release of a pad Start press.
-        constexpr std::uint64_t kMenuOpenButtonID = 52249;   // MenuOpenHandler::ProcessButton (AE ID)
+        constexpr std::uint64_t kMenuOpenButtonID = 52249;      // MenuOpenHandler::ProcessButton (AE ID)
+        constexpr std::uint64_t kMenuOpenVtableIdAE = 215783;   // MenuOpenHandler vtable
+        constexpr std::uint64_t kMenuOpenVtableIdSE = 269538;
         std::atomic<bool>       g_lateHook{ false };
         // Review fix: the key-down that opened the overlay late already reached other sinks (SKSE OnKeyDown, other
         // mods), so the rest of that press (held / up) must reach them too, or a mod sees a key that never comes up.
@@ -576,11 +579,12 @@ namespace QSO::InputHook
 
         void InstallLateHook()
         {
-            // 1.5.0-SE: the vtable itself comes from CommonLib's VTABLE_MenuOpenHandler, which resolves the SE (269538)
-            // or AE (215783) Address Library entry per runtime, so SE needs no extra ID here. Only the AE identity
-            // check (52249) is AE-only: SE 1.5.97 numbers its database differently, and a same-numbered SE entry would
-            // be some other function. Without it the slot is taken exactly as CommonLib defines it (5, or 7 from
-            // 1.7.99 on, where two virtuals were added before ProcessButton).
+            // 1.5.0-SE / 1.5.0-R1: the vtable id (SE 269538 / AE 215783) is looked up in the database the game actually
+            // loaded (QSO::Safe::Address) instead of RE::VTABLE_MenuOpenHandler[0]: REL::ID ends the game with
+            // report_and_fail when the id is missing, which is exactly the 1.5.97 risk this change is about. Only the
+            // AE identity check (52249) is AE-only: SE 1.5.97 numbers its database differently, and a same-numbered SE
+            // entry would be some other function. Without it the slot is taken exactly as CommonLib defines it (5, or 7
+            // from 1.7.99 on, where two virtuals were added before ProcessButton).
             const auto base = REL::Module::get().base();
             std::uint64_t fnOff = 0;
             if (REL::Module::IsAE()) {
@@ -591,10 +595,18 @@ namespace QSO::InputHook
                     }
                 }
             }
-            REL::Relocation<std::uintptr_t> vt{ RE::VTABLE_MenuOpenHandler[0] };
-            const auto vtOff = vt.address() - base;
-            const auto vtable = reinterpret_cast<const std::uintptr_t*>(vt.address());
+            const auto vtableId = REL::Module::IsAE() ? kMenuOpenVtableIdAE : kMenuOpenVtableIdSE;
+            const auto vtAddr = QSO::Safe::Address(vtableId).value_or(0);
             const std::size_t slot = REL::Module::get().version() >= REL::Version(1, 7, 99, 0) ? 7 : 5;
+            if (vtAddr == 0 || !QSO::Safe::Readable(vtAddr + slot * sizeof(std::uintptr_t), sizeof(std::uintptr_t))) {
+                logger::warn("Journal key: the MenuOpenHandler vtable (id {}) is not available on this game version; "
+                             "J is read early (as in 1.3.2), so it can open the overlay while another mod's window holds "
+                             "the keyboard.", vtableId);
+                return;
+            }
+            REL::Relocation<std::uintptr_t> vt{ vtAddr };
+            const auto vtOff = vtAddr - base;
+            const auto vtable = reinterpret_cast<const std::uintptr_t*>(vtAddr);
             if (REL::Module::IsAE()) {
                 if (fnOff == 0) {
                     logger::warn("Journal key: Address Library ID {} is missing on this game version; J is read early "
@@ -609,9 +621,10 @@ namespace QSO::InputHook
                     return;
                 }
             } else {
-                // SE has no ID to compare with: require a plausible code pointer instead of a junk/zero slot.
+                // SE has no ID to compare with: require a plausible, readable code pointer instead of a junk/zero slot.
                 const auto entry = vtable[slot];
                 if (entry <= base || entry >= base + 0x08000000 ||
+                    !QSO::Safe::Readable(entry, 1) ||
                     *reinterpret_cast<const std::uint8_t*>(entry) == 0x00 ||
                     *reinterpret_cast<const std::uint8_t*>(entry) == 0xFF) {
                     logger::warn("Journal key: slot {} of the MenuOpenHandler vtable (SkyrimSE+{:X}) is not a code pointer "
