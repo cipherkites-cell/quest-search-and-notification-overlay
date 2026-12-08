@@ -3,6 +3,7 @@
 // town messages, notes, pins) + capture (the game's white notification lines as boxes). QSO_PARTS=all builds all three
 // into QuestSearchOverlay.dll; QSO_PARTS=notify builds core + capture into HUDNotificationReplacer.dll (not shipped).
 #include "Boxes.h"
+#include "SafeAccess.h"
 #include "Settings.h"
 #include "View.h"
 
@@ -124,6 +125,23 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     SetupLog();
     logger::info("{} {} loading (game {}; parts: {}).", QSO_DISPLAY_NAME, QSO_VERSION_STRING, REL::Module::get().version().string(),
         QSO_PART_QUESTS ? "core + quests + capture" : "core + capture");
+
+    // 1.5.0-R1: which of the ids this build needs does the loaded Address Library actually have? A missing one used to
+    // be fatal (REL::ID -> report_and_fail -> message box, then TerminateProcess: no crash log, the log just stops on
+    // the previous line). From here on a missing id is logged and only the feature that needs it stays off.
+    {
+        const auto isAE = REL::Module::IsAE();
+        const auto present = [](std::uint64_t a_id) -> std::string {
+            const auto offset = QSO::Safe::Offset(a_id);
+            return offset ? std::format("yes (SkyrimSE+0x{:X})", *offset) : std::string("NO");
+        };
+        const auto hudVtable = isAE ? std::uint64_t{ 215362 } : std::uint64_t{ 268816 };
+        const auto menuVtable = isAE ? std::uint64_t{ 215783 } : std::uint64_t{ 269538 };
+        const auto invoke = isAE ? std::uint64_t{ 82256 } : std::uint64_t{ 80233 };
+        logger::info("Address Library: {} entries loaded ({}). Needed here: HUDMenu vtable {} = {}, MenuOpenHandler "
+                     "vtable {} = {}, GFxValue::Invoke {} = {}.", QSO::Safe::IdCount(), isAE ? "AE" : "SE",
+            hudVtable, present(hudVtable), menuVtable, present(menuVtable), invoke, present(invoke));
+    }
 
     QSO::Settings::Load();
 #if QSO_PART_QUESTS
