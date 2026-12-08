@@ -8,6 +8,7 @@
 #endif
 
 #include <mutex>
+#include <utility>
 
 // Every plain notification line passes here: it is logged, then taken for our boxes or left to vanilla.
 // The switch is Settings::CaptureOn() (live from the Settings page); taken lines go to the shared box stack
@@ -25,9 +26,12 @@
 namespace
 {
     // ---- Addresses (CommonLibSSE-NG Offsets.h; call-site offset checked in the game executable) ----
-    constexpr REL::RelocationID kProcessMessageId{ 50718, 51612 };  // HUDMenu::ProcessMessage (vtable slot 0x4)
-    constexpr REL::RelocationID kInvokeId{ 80233, 82256 };          // GFxValue::ObjectInterface::Invoke
-    constexpr std::size_t       kCallOffsetAE = 0x686;              // AE 1.6.1170 and 1.7.104; SE 1.5.97 would be 0x65E
+    // 1.5.0-SE: no ID for HUDMenu::ProcessMessage here. Its address is read from vtable slot 0x4 (CommonLib's
+    // VTABLE_HUDMenu resolves the SE / AE Address Library entry per runtime), and the call site is found by trying the
+    // known offsets and checking the bytes: an SE 1.5.97 database numbers its IDs differently, so an AE ID would either
+    // be missing (REL::ID ends the game) or point at another function.
+    constexpr REL::RelocationID kInvokeId{ 80233, 82256 };          // GFxValue::ObjectInterface::Invoke (SE, AE)
+    constexpr std::size_t       kCallOffsets[] = { 0x686, 0x65E };  // 0x686 AE 1.6.1170 / 1.7.104; 0x65E SE 1.5.97
     constexpr std::size_t       kLeaBeforeCall = 0x15;              // lea r9, "ShowMessage" sits 0x15 bytes earlier
     constexpr std::uint8_t      kCallOpcode = 0xE8;                 // call rel32
     constexpr std::uint8_t      kLeaR9[] = { 0x4C, 0x8D, 0x0D };    // lea r9, [rip+disp32]
@@ -457,16 +461,32 @@ namespace
         bool           Ok() const { return opcode && callee && lea && method; }
     };
 
-    SiteCheck CheckSite(bool a_verbose)
+    // HUDMenu::ProcessMessage, from vtable slot 0x4 (the same function the fallback hook replaces).
+    std::uintptr_t ProcessMessageAddress()
+    {
+        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
+        return reinterpret_cast<const std::uintptr_t*>(vtbl.address())[0x4];
+    }
+
+    SiteCheck CheckSite(bool a_verbose, std::size_t a_offset)
     {
         SiteCheck c;
         const auto base = REL::Module::get().base();
-        c.site = kProcessMessageId.address() + kCallOffsetAE;
+        const auto process = ProcessMessageAddress();
+        if (!Readable(process + a_offset, 5)) {
+            c.site = process + a_offset;
+            if (a_verbose) {
+                logger::info("Capture:   HUDMenu::ProcessMessage = SkyrimSE+{:X}; call site +0x{:X} is unreadable",
+                    process - base, a_offset);
+            }
+            return c;
+        }
+        c.site = process + a_offset;
         const auto invoke = kInvokeId.address();
 
         if (a_verbose) {
             logger::info("Capture:   HUDMenu::ProcessMessage = SkyrimSE+{:X}; call site = +0x{:X} -> SkyrimSE+{:X}",
-                kProcessMessageId.address() - base, kCallOffsetAE, c.site - base);
+                process - base, a_offset, c.site - base);
             logger::info("Capture:   16 bytes at the site: {}", Hex(c.site, 16));
             logger::info("Capture:   7 bytes 0x15 earlier (expect 4C 8D 0D = lea r9): {}", Hex(c.site - kLeaBeforeCall, kLeaLength));
         }
@@ -514,6 +534,22 @@ namespace
         }
         return c;
     }
+
+    // Tries every known call-site offset (0x686 AE, 0x65E SE) and keeps the first one whose bytes all check out; a
+    // wrong offset cannot pass the E8 / Invoke / lea r9 / "ShowMessage" checks together.
+    std::pair<SiteCheck, std::size_t> FindSite(bool a_verbose)
+    {
+        for (const auto offset : kCallOffsets) {
+            const auto c = CheckSite(a_verbose, offset);
+            if (c.Ok()) {
+                return { c, offset };
+            }
+            if (a_verbose) {
+                logger::info("Capture:   no usable call site at +0x{:X}.", offset);
+            }
+        }
+        return { SiteCheck{}, 0 };
+    }
 }
 
 namespace QSO::Capture
@@ -522,8 +558,9 @@ namespace QSO::Capture
     {
         try {
             logger::info("Capture: Plugin load: call-site bytes before kDataLoaded (compare with the kDataLoaded check below):");
-            const auto c = CheckSite(false);
-            logger::info("Capture:   16 bytes at the site: {} -> {}", Hex(c.site, 16), c.Ok() ? "all checks OK" : "checks FAIL");
+            const auto [c, offset] = FindSite(false);
+            logger::info("Capture:   16 bytes at the site: {} -> {}", Hex(c.site, 16),
+                c.Ok() ? std::format("all checks OK (+0x{:X})", offset) : "checks FAIL");
         } catch (...) {
             logger::warn("Capture: Plugin load: could not read the call site.");
         }
@@ -535,21 +572,22 @@ namespace QSO::Capture
         const auto version = REL::Module::get().version();
         logger::info("Capture: kDataLoaded (main thread {}): checking the ShowMessage call site on {}:", g_mainThread, version.string());
 
-        const auto c = CheckSite(true);
+        const auto [c, offset] = FindSite(true);
         if (c.Ok()) {
             ShowMessageCall::func = SKSE::GetTrampoline().write_call<5>(c.site, ShowMessageCall::thunk);
             g_path = Path::kCallsite;
             QSO::Boxes::SetCaptureHooked(true);
-            logger::info("Capture: ACTIVE PATH: callsite (write_call<5> on the ShowMessage Invoke call). Lines are logged, then taken for boxes or left to vanilla (see each line).");
+            logger::info("Capture: ACTIVE PATH: callsite at +0x{:X} (write_call<5> on the ShowMessage Invoke call). Lines are logged, then taken for boxes or left to vanilla (see each line).", offset);
             return;
         }
 
         logger::warn("Capture: Call-site checks failed: NOT writing there. FALLBACK: hooking HUDMenu vtable slot 0x4 (kNotification only).");
         REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
+        const auto vanilla = reinterpret_cast<const std::uintptr_t*>(vtbl.address())[0x4];
         ProcessMessageHook::func = vtbl.write_vfunc(0x4, ProcessMessageHook::thunk);
         const auto previous = ProcessMessageHook::func.address();
         logger::info("Capture:   previous slot 0x4 = {:X}, owner {} ({})", previous, OwnerOf(previous),
-            previous == kProcessMessageId.address() ? "vanilla" : "NOT vanilla: another mod hooked it first");
+            previous == vanilla ? "vanilla" : "NOT vanilla: another mod hooked it first");
         g_path = Path::kVtable;
         QSO::Boxes::SetCaptureHooked(true);
         logger::warn("Capture: ACTIVE PATH: vtable (fallback). Lines are logged, then taken for boxes or left to vanilla (see each line).");
