@@ -8,11 +8,11 @@
 // From overlay.js (if present): window.qsoBoxesPanel(true | false) while the J overlay is open / closed.
 // To the plugin:   window.qsoCommand('toasts:idle:<newest id>') once nothing is on screen or waiting; 'log:<text>' on errors.
 // qsoToast json, quest box: {"id":3,"pos":1,"secs":8,"scale":100,"max":5,"kind":"arrive|leave|near|updated",
-//   "head":"Here in Whiterun","quest":"Hunt and Gather","line":"Bring venison to Anoriath","where":"...","more":0,"key":"J"}
+//   "head":"在雪漫城","quest":"Hunt and Gather","line":"把鹿肉带给安诺瑞斯","where":"...","more":0,"key":"J"}
 // qsoToast json, game line: {"id":4,"pos":1,"secs":6,"scale":100,"max":5,"box":"game","fold":false,"text":"<raw line>"}
 // 1.3.0: quest boxes may also be "kind":"bounty" / "bounty-clear" (the bounty boxes: head, amount as "quest", "line").
 // 1.2.0: every box also has "theme": the colour preset id (iTheme), applied before the box is drawn (window.qsoTheme).
-// 0.17.0: every box also has "min": the player's "Min time on screen" in seconds (1-30, iMinBoxSeconds).
+// 0.17.0: every box also has "min": the player's "最短停留" in seconds (1-30, iMinBoxSeconds).
 // 1.5.0: every box also has "merge" (bMergeSame): 1 = a box with exactly the same text as one on screen or waiting is
 //   not shown again; that box counts it, "(x3)", and its time on screen starts over. Exact text only: another gold
 //   amount or another item is another box. The "+N more" box never merges.
@@ -48,7 +48,7 @@
   var MIN_MS = 3000;     // least time a hurried box stays visible (default; the plugin sends the player's "min")
   var LONG_WORDS = 8;    // 0.17.0: a box with more words than this gets EXTRA_MS_PER_WORD for each extra word,
   var EXTRA_MS_PER_WORD = 300;  // both on its own clock and as its minimum (about 200 words a minute)
-  var MIN_CAP_MS = 30000;       // the minimum never goes above 30 s (user: "No longer than 30 seconds")
+  var MIN_CAP_MS = 30000;       // the minimum never goes above 30 s (user: "不超过 30 秒")
   var GAP_MS = 250;      // 0.17.0: how long to wait for a box id that has not arrived yet
   var PACE_MS = 1000;    // while others wait, at most one box leaves per this many ms
   var WAIT_CAP = 50;     // more waiting than this: the oldest waiting ones fold into one "+N more" box
@@ -322,7 +322,7 @@
         var n = folded;
         folded = 0;
         addBox({ box: 'game', fold: true, secs: 6,
-          text: '+' + n + ' more notification' + (n === 1 ? '' : 's') + ', not shown (all in QuestSearchOverlay.log)' });
+          text: '+' + n + ' 条通知未显示（全部见 QuestSearchOverlay.log）' });
       }
     }
     if (backlog()) {
@@ -465,44 +465,44 @@
 (function () {
   'use strict';
 
-  var GROUPS = ['Classic', 'Factions', 'Ruins and realms', 'Peoples', 'Holds', 'Other worlds', 'Accessibility'];
+  var GROUPS = ['经典', '阵营', '遗迹与领域', '种族', '领地', '异界', '可用性'];
   var PRESETS = [
     { id: 0, g: 0, name: 'Thalmor', bg: '#0c0a08', acc: '#c9a961', ink: '#e8e0cc', muted: '#a39a86', warn: '#d08a6a' },
-    { id: 6, g: 0, name: 'Vanilla', bg: '#060606', acc: '#d9d9d9', ink: '#f4f4f4', muted: '#9c9c9c' },
+    { id: 6, g: 0, name: '原版', bg: '#060606', acc: '#d9d9d9', ink: '#f4f4f4', muted: '#9c9c9c' },
 
-    { id: 1, g: 1, name: 'Stormcloak', bg: '#101a2c', acc: '#d9a877' },
-    { id: 2, g: 1, name: 'Empire', bg: '#2a0d0f', acc: '#f1ebe3' },
-    { id: 7, g: 1, name: 'Dark Brotherhood', bg: '#0a0606', acc: '#ff4d55' },
-    { id: 8, g: 1, name: 'Thieves Guild', bg: '#1b140e', acc: '#93ab7c' },
-    { id: 9, g: 1, name: 'College of Winterhold', bg: '#0f1229', acc: '#bdb6e2' },
-    { id: 10, g: 1, name: 'Companions', bg: '#1d1e20', acc: '#d3a27a' },
-    { id: 11, g: 1, name: 'Dawnguard', bg: '#20170f', acc: '#c3c7cd' },
-    { id: 12, g: 1, name: 'Volkihar', bg: '#0d070c', acc: '#ff4a78' },
-    { id: 13, g: 1, name: 'Greybeards', bg: '#26272a', acc: '#ecebe6' },
-    { id: 14, g: 1, name: 'Blades', bg: '#1e1e20', acc: '#e3956d' },
+    { id: 1, g: 1, name: '风暴斗篷', bg: '#101a2c', acc: '#d9a877' },
+    { id: 2, g: 1, name: '帝国', bg: '#2a0d0f', acc: '#f1ebe3' },
+    { id: 7, g: 1, name: '黑暗兄弟会', bg: '#0a0606', acc: '#ff4d55' },
+    { id: 8, g: 1, name: '盗贼公会', bg: '#1b140e', acc: '#93ab7c' },
+    { id: 9, g: 1, name: '冬堡学院', bg: '#0f1229', acc: '#bdb6e2' },
+    { id: 10, g: 1, name: '战友团', bg: '#1d1e20', acc: '#d3a27a' },
+    { id: 11, g: 1, name: '黎明守卫', bg: '#20170f', acc: '#c3c7cd' },
+    { id: 12, g: 1, name: '沃基哈尔', bg: '#0d070c', acc: '#ff4a78' },
+    { id: 13, g: 1, name: '灰胡子', bg: '#26272a', acc: '#ecebe6' },
+    { id: 14, g: 1, name: '刀锋会', bg: '#1e1e20', acc: '#e3956d' },
 
     { id: 15, g: 2, name: 'Dwemer', bg: '#423412', acc: '#8fd8c8' },
-    { id: 16, g: 2, name: 'Daedric', bg: '#0a0605', acc: '#ec6431' },
-    { id: 17, g: 2, name: 'Nordic ruins', bg: '#1b2026', acc: '#a2d4ea' },
+    { id: 16, g: 2, name: '魔神', bg: '#0a0605', acc: '#ec6431' },
+    { id: 17, g: 2, name: '诺德遗迹', bg: '#1b2026', acc: '#a2d4ea' },
 
-    { id: 18, g: 3, name: 'Dragonborn', bg: '#1b1815', acc: '#f28c30' },
+    { id: 18, g: 3, name: '龙裔', bg: '#1b1815', acc: '#f28c30' },
     { id: 19, g: 3, name: 'Dunmer', bg: '#1c1a1a', acc: '#ff7b69' },
     { id: 20, g: 3, name: 'Argonian', bg: '#0f1b13', acc: '#52c2b1' },
     { id: 21, g: 3, name: 'Khajiit', bg: '#2a2217', acc: '#f2aa35', ink: '#f1e4c8' },
     { id: 22, g: 3, name: 'Falmer', bg: '#161a1e', acc: '#abd1e8' },
 
-    { id: 23, g: 4, name: 'Whiterun', bg: '#1d1e16', acc: '#d6b44a', ink: '#e7e5d2' },
+    { id: 23, g: 4, name: '雪漫城', bg: '#1d1e16', acc: '#d6b44a', ink: '#e7e5d2' },
     { id: 24, g: 4, name: 'Windhelm', bg: '#132a36', acc: '#efe5d2' },
     { id: 25, g: 4, name: 'Solitude', bg: '#3a0b14', acc: '#c4bcb9', line: '#c22f3d', k: { line: 0.85, faint: 0.45, mid: 0.85, strong: 0.95 } },
     { id: 26, g: 4, name: 'Markarth', bg: '#121a0c', acc: '#cfa93d' },
 
     { id: 3, g: 5, name: 'Wasteland terminal', bg: '#030a04', acc: '#45ff7d', ink: '#b4f5c4' },
     { id: 4, g: 5, name: 'Mojave', bg: '#0a0703', acc: '#ff9d2e', ink: '#ffdcae' },
-    { id: 5, g: 5, name: 'Frontier colony', bg: '#182029', acc: '#bcb07e' },
+    { id: 5, g: 5, name: '边境殖民地', bg: '#182029', acc: '#bcb07e' },
 
-    { id: 27, g: 6, name: 'High contrast', bg: '#000000', acc: '#ffd60a', ink: '#ffffff', muted: '#d8d8d8', warn: '#ff9f7a',
+    { id: 27, g: 6, name: '高对比', bg: '#000000', acc: '#ffd60a', ink: '#ffffff', muted: '#d8d8d8', warn: '#ff9f7a',
       k: { alpha: 1, soft: 0.24, line: 0.7, faint: 0.4, mid: 0.8, strong: 0.85, field: 0.1, fieldHi: 0.16, hover: 0.12 } },
-    { id: 28, g: 6, name: 'Colour-blind safe', bg: '#0d1117', acc: '#56b4e9', ink: '#f2f2f2', warn: '#e69f00' }
+    { id: 28, g: 6, name: '色盲友好', bg: '#0d1117', acc: '#56b4e9', ink: '#f2f2f2', warn: '#e69f00' }
   ];
   var BY_ID = {};
   PRESETS.forEach(function (p) { BY_ID[p.id] = p; });

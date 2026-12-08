@@ -1,47 +1,47 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'none'; object-src 'none'">
-  <title>Quest Search and Notification Overlay</title>
+  <title>任务搜索与通知界面</title>
   <link rel="stylesheet" href="overlay.css">
   <link rel="stylesheet" href="boxes.css">
 </head>
 <body>
   <main id="panel" hidden>
     <header>
-      <h1 id="title">Quests</h1>
+      <h1 id="title">任务</h1>
       <span class="head-right">
         <span id="build"></span>
-        <button type="button" class="chip action" id="gear" title="Notification boxes, game notifications, nearby messages and the world map">Settings</button>
+        <button type="button" class="chip action" id="gear" title="通知框、游戏通知、附近消息与世界地图">设置</button>
       </span>
     </header>
     <label class="search">
-      <span class="sr">Search quests</span>
-      <input id="search" type="text" autocomplete="off" spellcheck="false" placeholder="Search quests, objectives, places, journal text or mod name">
+      <span class="sr">搜索任务</span>
+      <input id="search" type="text" autocomplete="off" spellcheck="false" placeholder="搜索任务、目标、地点、日志文本或模组名">
     </label>
-    <nav class="filters" aria-label="Sort">
-      <button type="button" class="chip action" id="sort">Sort: Tracked first</button>
-      <button type="button" class="chip action" id="untrackall">Untrack all</button>
+    <nav class="filters" aria-label="排序">
+      <button type="button" class="chip action" id="sort">排序：追踪优先</button>
+      <button type="button" class="chip action" id="untrackall">全部取消追踪</button>
       <span id="status"></span>
     </nav>
     <section id="settings" hidden></section>
     <div class="columns" id="columns">
-      <nav class="tabs" id="tabs" aria-label="Tabs">
-        <button type="button" class="chip tab" data-view="pinned" data-label="Pinned" title="Only your pinned quests. Click again to go back">Pinned</button>
-        <button type="button" class="chip tab nearby" id="nearby" data-view="nearby" data-label="Nearby" title="Quests with work where you are">Nearby</button>
-        <button type="button" class="chip tab ready" id="ready" data-view="ready" data-label="Ready" title="Quests you can hand in now">Ready</button>
-        <button type="button" class="chip tab on" data-filter="main" data-label="Main">Main</button>
-        <button type="button" class="chip tab on" data-filter="side" data-label="Side">Side</button>
-        <button type="button" class="chip tab on" data-filter="misc" data-label="Misc">Misc</button>
-        <button type="button" class="chip tab" data-filter="done" data-label="Completed" title="Completed, failed, and finished misc quests">Completed</button>
-        <button type="button" class="chip tab tab-hidden" data-view="hidden" data-label="Hidden" title="Quests you hid (H). They show nowhere else and send no notifications">Hidden</button>
+      <nav class="tabs" id="tabs" aria-label="标签页">
+        <button type="button" class="chip tab" data-view="pinned" data-label="已置顶" title="只看已置顶的任务。再点一次返回">已置顶</button>
+        <button type="button" class="chip tab nearby" id="nearby" data-view="nearby" data-label="附近" title="在你当前位置有可做内容的任务">附近</button>
+        <button type="button" class="chip tab ready" id="ready" data-view="ready" data-label="可交付" title="你现在可以提交的任务">可交付</button>
+        <button type="button" class="chip tab on" data-filter="main" data-label="主线">主线</button>
+        <button type="button" class="chip tab on" data-filter="side" data-label="支线">支线</button>
+        <button type="button" class="chip tab on" data-filter="misc" data-label="杂项">杂项</button>
+        <button type="button" class="chip tab" data-filter="done" data-label="已完成" title="已完成、失败与做完了的杂项任务">已完成</button>
+        <button type="button" class="chip tab tab-hidden" data-view="hidden" data-label="已隐藏" title="你隐藏的任务（H）。其它地方不显示，也不发通知">已隐藏</button>
         <span class="tab-gap"></span>
         <span class="tab-rule" aria-hidden="true"></span>
-        <button type="button" class="chip tab" data-view="history" data-label="Notifications" title="Every notification of this game session, newest first: quest boxes and the game's own lines. Not saved: gone when the game closes">Notifications</button>
+        <button type="button" class="chip tab" data-view="history" data-label="通知" title="本次游戏会话的全部通知，最新在前：任务通知框与游戏自带提示。不保存，关游戏即清空">通知</button>
         <span class="tab-rule" aria-hidden="true"></span>
-        <button type="button" class="chip tab tab-game" data-game="system" title="Close this and open the game's journal on System: save, load, settings and quit">System</button>
-        <button type="button" class="chip tab tab-game" data-game="stats" title="Close this and open the game's journal on General Stats">General Stats</button>
+        <button type="button" class="chip tab tab-game" data-game="system" title="关闭本界面并打开游戏日志的「系统」页：存档、读取、设置与退出">系统</button>
+        <button type="button" class="chip tab tab-game" data-game="stats" title="关闭本界面并打开游戏日志的「总体统计」页">总体统计</button>
       </nav>
       <section id="scroll">
         <ul id="list"></ul>
@@ -51,28 +51,28 @@
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
     <footer>
-      <span class="k-quest"><kbd>↑</kbd><kbd>↓</kbd> move</span>
-      <span class="k-quest"><kbd>Enter</kbd> or click: track / untrack</span>
-      <span class="k-quest"><kbd>M</kbd> show on map</span>
-      <span class="k-quest"><kbd>P</kbd> or <span class="star-k">☆</span>: pin to the top</span>
-      <span class="k-quest"><kbd>H</kbd> hide / unhide</span>
-      <span class="k-hist"><kbd>↑</kbd><kbd>↓</kbd> scroll</span>
-      <span class="k-hist"><kbd>PgUp</kbd><kbd>PgDn</kbd> scroll a page</span>
-      <span class="k-hist"><kbd>Home</kbd><kbd>End</kbd> top / bottom</span>
-      <span class="k-key"><kbd>Esc</kbd> close</span>
-      <span class="k-key"><kbd id="jkey">J</kbd> closes outside the search box</span>
-      <span class="k-pad"><kbd>D-pad</kbd>/<kbd>LS</kbd> move</span>
-      <span class="k-pad"><kbd>A</kbd> track</span>
-      <span class="k-pad"><kbd>X</kbd> pin</span>
-      <span class="k-pad"><kbd>Y</kbd> map</span>
-      <span class="k-pad k-r3-hide"><kbd>R3</kbd> hide</span>
-      <span class="k-pad k-r3-unhide"><kbd>R3</kbd> unhide</span>
-      <span class="k-pad k-pad-hist"><kbd>LB</kbd><kbd>RB</kbd> tabs</span>
-      <span class="k-pad k-pad-hist"><kbd>LT</kbd><kbd>RT</kbd> page</span>
-      <span class="k-pad-hist"><kbd>D-pad</kbd>/<kbd>LS</kbd> scroll</span>
-      <span class="k-pad k-pad-hist"><kbd>Back</kbd> settings</span>
-      <span class="k-pad k-pad-hist"><kbd>B</kbd> or <kbd>Start</kbd> close</span>
-      <span class="k-pad k-pad-hist"><kbd>Hold Start</kbd> game menu</span>
+      <span class="k-quest"><kbd>↑</kbd><kbd>↓</kbd> 移动</span>
+      <span class="k-quest"><kbd>Enter</kbd> 或点击：追踪 / 取消追踪</span>
+      <span class="k-quest"><kbd>M</kbd> 在地图上显示</span>
+      <span class="k-quest"><kbd>P</kbd> 或 <span class="star-k">☆</span>：置顶</span>
+      <span class="k-quest"><kbd>H</kbd> 隐藏 / 取消隐藏</span>
+      <span class="k-hist"><kbd>↑</kbd><kbd>↓</kbd> 滚动</span>
+      <span class="k-hist"><kbd>PgUp</kbd><kbd>PgDn</kbd> 翻页</span>
+      <span class="k-hist"><kbd>Home</kbd><kbd>End</kbd> 顶部 / 底部</span>
+      <span class="k-key"><kbd>Esc</kbd> 关闭</span>
+      <span class="k-key"><kbd id="jkey">J</kbd> 在搜索框外关闭</span>
+      <span class="k-pad"><kbd>十字键</kbd>/<kbd>LS</kbd> 移动</span>
+      <span class="k-pad"><kbd>A</kbd> 追踪</span>
+      <span class="k-pad"><kbd>X</kbd> 置顶</span>
+      <span class="k-pad"><kbd>Y</kbd> 地图</span>
+      <span class="k-pad k-r3-hide"><kbd>R3</kbd> 隐藏</span>
+      <span class="k-pad k-r3-unhide"><kbd>R3</kbd> 取消隐藏</span>
+      <span class="k-pad k-pad-hist"><kbd>LB</kbd><kbd>RB</kbd> 切换页</span>
+      <span class="k-pad k-pad-hist"><kbd>LT</kbd><kbd>RT</kbd> 翻页</span>
+      <span class="k-pad-hist"><kbd>十字键</kbd>/<kbd>LS</kbd> 滚动</span>
+      <span class="k-pad k-pad-hist"><kbd>Back</kbd> 设置</span>
+      <span class="k-pad k-pad-hist"><kbd>B</kbd> 或 <kbd>Start</kbd> 关闭</span>
+      <span class="k-pad k-pad-hist"><kbd>长按 Start</kbd> 游戏菜单</span>
     </footer>
   </main>
   <div id="toasts" class="toasts pos-1" aria-live="polite"></div>
