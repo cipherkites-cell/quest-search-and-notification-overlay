@@ -18,15 +18,14 @@ endif()
 
 find_package(spdlog CONFIG REQUIRED)
 set(RAPIDCSV_INCLUDE_DIRS "${QSO_HEADERS_DIR}/rapidcsv-8.84/src" CACHE PATH "" FORCE)
-set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
+set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
-# SKYRIM_SUPPORT_AE selects the AE layouts in CommonLibSSE-NG builds that test it (older versions laid out ControlMap,
-# TES, BGSSaveLoadManager and CombatController for AE only with it; without it ControlMap is 8 bytes short and every
-# field after controlMap[] is misread). Kept so the AE layout never depends on the library version. It must apply to
-# CommonLib AND this plugin, so it is set before add_subdirectory.
-add_compile_definitions(SKYRIM_SUPPORT_AE)
+# 1.5.0-SE: one DLL for 1.5.97 and 1.6.1170 / 1.7.x. SKYRIM_SUPPORT_AE is no longer defined: CommonLibSSE-NG v16.12.0
+# resolves the layouts that used to differ (ControlMap's RUNTIME_DATA at 0xE8 before 1.6.1130 and 0xF0 after, TES,
+# BGSSaveLoadManager, CombatController) per runtime, and a compile-time AE-vs-SE struct choice cannot be right for both
+# runtimes in one binary.
 # Store source paths relative to this folder (no absolute build paths in the DLL: CommonLib's logging records
 # std::source_location for every log call). Applies to CommonLib too, so it is set before add_subdirectory.
 file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" QSO_TRIM_PREFIX)

@@ -54,14 +54,19 @@ searchable quest overlay, and shows the game's top-left notifications as readabl
 - **For other mods:** the SKSE mod event `QSNO_OpenQuests` opens the overlay.
 
 ## Requirements
-- Skyrim **1.6.1170** or **1.7.104** (one DLL for both). These are the only supported versions.
-  - **Not for Skyrim SE 1.5.97 or Skyrim VR:** on those it declines to load and writes a line to its log.
+- Skyrim **SE 1.5.97**, **1.6.1170** or **1.7.104** (one DLL for all three).
+  - **Not for Skyrim VR:** it declines to load and writes a line to its log.
   - Other 1.6.x / 1.7.x versions are untested.
-- [SKSE64](https://skse.silverlock.org/) for your game version. Tested with 2.2.6 on 1.6.1170 and 2.3.1 on 1.7.104.
-- Address Library for SKSE Plugins (All in One). Tested with version 13.
+  - On SE 1.5.97 the game-menu shortcuts are off (hold Start acts as a tap; the Settings page hides its System /
+    General Stats entries) and no quest shows a map target, because those are 1.6 Address Library IDs without a
+    known 1.5.97 counterpart. Everything else works the same.
+- [SKSE64](https://skse.silverlock.org/) for your game version. Tested with 2.2.6 on 1.6.1170, 2.3.1 on 1.7.104 and
+  2.0.20 on 1.5.97.
+- Address Library for SKSE Plugins for your game version (All in One, or the SE `versionlib-1-5-97-0.bin`).
+  Tested with version 13 on AE.
 - **Prisma UI (required):** 1.4.1 or newer on 1.6.1170;
-  1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7). Tested with 1.4.1 and 1.5.1. Without it the J key
-  opens nothing (the pause menu's Quests tab still works).
+  1.5.0 or newer on 1.7.104 (Prisma UI's first build for 1.7); the SE build on 1.5.97. Tested with 1.4.1 and 1.5.1.
+  Without it the J key opens nothing (the pause menu's Quests tab still works).
 - Optional: TweenMenu Overhaul 1.2.1 or newer.
 
 **Keyboard or controller.** On a controller, Start (your Journal button) opens the overlay and holding it opens the
