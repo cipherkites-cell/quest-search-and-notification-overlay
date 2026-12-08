@@ -1,0 +1,87 @@
+name: Windows build (SE 1.5.97 + AE)
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vendor dependencies
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path deps | Out-Null
+          git clone --depth 1 --branch v16.12.0 https://github.com/alandtse/CommonLibSSE-NG.git deps/CommonLibSSE-NG-v16.12.0
+          if ($LASTEXITCODE) { throw "CommonLibSSE-NG clone failed" }
+          git clone --depth 1 --branch v8.84 https://github.com/d99kris/rapidcsv.git deps/headers/rapidcsv-8.84
+          if ($LASTEXITCODE) { throw "rapidcsv clone failed" }
+          if (!(Test-Path deps/prisma/PrismaUI_API.h)) {
+            throw "deps/prisma/PrismaUI_API.h is missing. Copy the header out of the Prisma UI SDK into deps/prisma/ (it is an API header only, the framework DLL stays in the game folder)."
+          }
+
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: deps/vcpkg_installed
+          key: vcpkg-x64-windows-static-${{ hashFiles('deps/CommonLibSSE-NG-v16.12.0/vcpkg.json') }}
+
+      # The plugin and CommonLibSSE-NG use the static CRT (CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded), so every
+      # dependency has to come from the static triplet. vcpkg reads CommonLibSSE-NG's own manifest (spdlog, fmt,
+      # directxtk, directxmath, nlohmann-json, rapidcsv, simpleini, toml11, xbyak).
+      - name: Configure
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
+            -DVCPKG_MANIFEST_DIR="$root/deps/CommonLibSSE-NG-v16.12.0" `
+            -DVCPKG_INSTALLED_DIR="$root/deps/vcpkg_installed" `
+            -DQSO_COMMONLIB_DIR="$root/deps/CommonLibSSE-NG-v16.12.0" `
+            -DQSO_HEADERS_DIR="$root/deps/headers" `
+            -DQSO_PRISMA_DIR="$root/deps/prisma" `
+            -DCOMMONLIB_PREBUILT=OFF
+          if ($LASTEXITCODE) { throw "configure failed ($LASTEXITCODE)" }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake --build build --config Release --parallel
+          if ($LASTEXITCODE) { throw "build failed ($LASTEXITCODE)" }
+
+      - name: Check exports
+        shell: pwsh
+        run: |
+          $dumpbin = Get-ChildItem "$env:ProgramFiles\Microsoft Visual Studio\2022\*\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" |
+            Select-Object -First 1
+          if (!$dumpbin) { throw "dumpbin.exe not found" }
+          $exports = (& $dumpbin.FullName /exports build/Release/QuestSearchOverlay.dll) -join "`n"
+          foreach ($s in 'SKSEPlugin_Load', 'SKSEPlugin_Query', 'SKSEPlugin_Version') {
+            if ($exports -notmatch "\b$s\b") { throw "Missing export $s" }
+          }
+
+      # MO2-ready folder: DLL + INI + licences under SKSE\Plugins, the Prisma UI page under
+      # PrismaUI\views\QuestSearchOverlay (Prisma UI loads CreateView("QuestSearchOverlay/index.html") from there).
+      - name: Package
+        shell: pwsh
+        run: |
+          $package = "dist/Quest Search and Notification Overlay 1.5.0 (SE+AE)"
+          New-Item -ItemType Directory -Force -Path "$package/SKSE/Plugins" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$package/PrismaUI/views/QuestSearchOverlay" | Out-Null
+          Copy-Item build/Release/QuestSearchOverlay.dll "$package/SKSE/Plugins"
+          Copy-Item QuestSearchOverlay.ini "$package/SKSE/Plugins"
+          Copy-Item QuestSearchOverlay-LICENSE.txt, QuestSearchOverlay-THIRD-PARTY.txt "$package/SKSE/Plugins"
+          Copy-Item view/index.html, view/overlay.css, view/overlay.js, view/boxes.css, view/boxes.js `
+            "$package/PrismaUI/views/QuestSearchOverlay"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quest-search-overlay-se-ae
+          path: |
+            dist/
+            build/Release/QuestSearchOverlay.pdb
