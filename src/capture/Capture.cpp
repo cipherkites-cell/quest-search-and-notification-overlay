@@ -2,6 +2,7 @@
 #include "B612.h"
 #include "Boxes.h"
 #include "History.h"
+#include "SafeAccess.h"
 #include "Settings.h"
 #if QSO_PART_QUESTS
 #    include "Bounty.h"
@@ -25,18 +26,23 @@
 
 namespace
 {
-    // ---- Addresses (CommonLibSSE-NG Offsets.h; call-site offset checked in the game executable) ----
-    // 1.5.0-SE: no ID for HUDMenu::ProcessMessage here. Its address is read from vtable slot 0x4 (CommonLib's
-    // VTABLE_HUDMenu resolves the SE / AE Address Library entry per runtime), and the call site is found by trying the
-    // known offsets and checking the bytes: an SE 1.5.97 database numbers its IDs differently, so an AE ID would either
-    // be missing (REL::ID ends the game) or point at another function.
-    constexpr REL::RelocationID kInvokeId{ 80233, 82256 };          // GFxValue::ObjectInterface::Invoke (SE, AE)
-    constexpr std::size_t       kCallOffsets[] = { 0x686, 0x65E };  // 0x686 AE 1.6.1170 / 1.7.104; 0x65E SE 1.5.97
-    constexpr std::size_t       kLeaBeforeCall = 0x15;              // lea r9, "ShowMessage" sits 0x15 bytes earlier
-    constexpr std::uint8_t      kCallOpcode = 0xE8;                 // call rel32
-    constexpr std::uint8_t      kLeaR9[] = { 0x4C, 0x8D, 0x0D };    // lea r9, [rip+disp32]
-    constexpr std::size_t       kLeaLength = 7;
-    constexpr char              kMethod[] = "ShowMessage";          // compared WITH its terminator (12 bytes)
+    // ---- Addresses (resolved through QSO::Safe, never through REL::ID) ----
+    // 1.5.0-SE / 1.5.0-R1: nothing on this path calls REL::ID or REL::RelocationID any more. Those end the game with
+    // report_and_fail() when the running database has no such id, and 1.5.97 numbers its database differently from
+    // AE -- which is exactly what killed the first 1.5.97 build at plugin load, on the line after the "call-site bytes"
+    // log entry. The ids below are looked up in the database the game actually loaded (QSO::Safe::Address) and a
+    // missing one is logged and skipped.
+    constexpr std::uint64_t kInvokeIdSE = 80233;                    // GFxValue::ObjectInterface::Invoke
+    constexpr std::uint64_t kInvokeIdAE = 82256;
+    constexpr std::uint64_t kHUDMenuVtableIdSE = 268816;            // HUDMenu vtable, only used if the menu is not up
+    constexpr std::uint64_t kHUDMenuVtableIdAE = 215362;
+    constexpr std::size_t   kProcessMessageSlot = 0x4;              // HUDMenu::ProcessMessage
+    constexpr std::size_t   kCallOffsets[] = { 0x686, 0x65E };      // 0x686 AE 1.6.1170 / 1.7.104; 0x65E SE 1.5.97
+    constexpr std::size_t   kLeaBeforeCall = 0x15;                  // lea r9, "ShowMessage" sits 0x15 bytes earlier
+    constexpr std::uint8_t  kCallOpcode = 0xE8;                     // call rel32
+    constexpr std::uint8_t  kLeaR9[] = { 0x4C, 0x8D, 0x0D };        // lea r9, [rip+disp32]
+    constexpr std::size_t   kLeaLength = 7;
+    constexpr char          kMethod[] = "ShowMessage";              // compared WITH its terminator (12 bytes)
 
     // MEMORY_BASIC_INFORMATION values (CommonLib's trimmed Windows headers lack some macros).
     constexpr std::uint32_t kMemCommit = 0x1000;
@@ -461,11 +467,46 @@ namespace
         bool           Ok() const { return opcode && callee && lea && method; }
     };
 
-    // HUDMenu::ProcessMessage, from vtable slot 0x4 (the same function the fallback hook replaces).
+    // HUDMenu::ProcessMessage, from vtable slot 0x4 of the live HUD Menu object (the same function the fallback hook
+    // replaces). The object's own vptr is the game's table, so no Address Library id is needed while the menu exists;
+    // if it does not exist yet (the HUD Meny is created after plugin load), the vtable id is tried instead. 0 means
+    // "not available now" -- callers log and skip, nothing is dereferenced on faith.
+    std::uintptr_t HUDMenuVTable()
+    {
+        const auto ui = RE::UI::GetSingleton();
+        if (ui) {
+            const auto menu = ui->GetMenu<RE::HUDMenu>().get();
+            if (menu && Readable(reinterpret_cast<std::uintptr_t>(menu), sizeof(std::uintptr_t))) {
+                const auto vtable = *reinterpret_cast<const std::uintptr_t*>(menu);
+                if (vtable != 0) {
+                    return vtable;
+                }
+            }
+        }
+        const auto id = REL::Module::IsAE() ? kHUDMenuVtableIdAE : kHUDMenuVtableIdSE;
+        const auto address = QSO::Safe::Address(id).value_or(0);
+        return address != 0 && Readable(address, sizeof(std::uintptr_t) * (kProcessMessageSlot + 1)) ? address : 0;
+    }
+
     std::uintptr_t ProcessMessageAddress()
     {
-        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
-        return reinterpret_cast<const std::uintptr_t*>(vtbl.address())[0x4];
+        const auto vtable = HUDMenuVTable();
+        if (vtable == 0 || !Readable(vtable, sizeof(std::uintptr_t) * (kProcessMessageSlot + 1))) {
+            return 0;
+        }
+        return reinterpret_cast<const std::uintptr_t*>(vtable)[kProcessMessageSlot];
+    }
+
+    // GFxValue::ObjectInterface::Invoke, 0 when the loaded database has no id for it.
+    std::uintptr_t InvokeAddress()
+    {
+        const auto id = REL::Module::IsAE() ? kInvokeIdAE : kInvokeIdSE;
+        const auto address = QSO::Safe::Address(id).value_or(0);
+        if (address == 0) {
+            logger::warn("Capture: GFxValue::ObjectInterface::Invoke (id {}) is not in the loaded Address Library; the "
+                         "call-site check cannot run.", id);
+        }
+        return address;
     }
 
     SiteCheck CheckSite(bool a_verbose, std::size_t a_offset)
@@ -473,6 +514,13 @@ namespace
         SiteCheck c;
         const auto base = REL::Module::get().base();
         const auto process = ProcessMessageAddress();
+        if (process == 0) {
+            if (a_verbose) {
+                logger::info("Capture:   HUDMenu vtable slot 0x4 is not available (HUD Menu not up, or its id is not in "
+                             "the loaded Address Library); the call-site check is skipped.");
+            }
+            return c;
+        }
         if (!Readable(process + a_offset, 5)) {
             c.site = process + a_offset;
             if (a_verbose) {
@@ -482,7 +530,7 @@ namespace
             return c;
         }
         c.site = process + a_offset;
-        const auto invoke = kInvokeId.address();
+        const auto invoke = InvokeAddress();
 
         if (a_verbose) {
             logger::info("Capture:   HUDMenu::ProcessMessage = SkyrimSE+{:X}; call site = +0x{:X} -> SkyrimSE+{:X}",
@@ -497,7 +545,7 @@ namespace
             c.callee = c.calleeAt == invoke;
         }
         const auto lea = c.site - kLeaBeforeCall;
-        c.lea = std::memcmp(reinterpret_cast<const void*>(lea), kLeaR9, sizeof(kLeaR9)) == 0;
+        c.lea = Readable(lea, sizeof(kLeaR9)) && std::memcmp(reinterpret_cast<const void*>(lea), kLeaR9, sizeof(kLeaR9)) == 0;
         std::uintptr_t str = 0;
         if (c.lea) {
             str = lea + kLeaLength + Rel32(lea + sizeof(kLeaR9));
@@ -557,8 +605,17 @@ namespace QSO::Capture
     void LogEarlyBytes()
     {
         try {
-            logger::info("Capture: Plugin load: call-site bytes before kDataLoaded (compare with the kDataLoaded check below):");
+            logger::info("Capture: Plugin load: call-site probe (nothing is hooked yet; the real check runs at kDataLoaded):");
+            if (ProcessMessageAddress() == 0) {
+                logger::info("Capture:   The HUD Menu is not up yet and its vtable id is not in the loaded Address Library, "
+                             "so there is nothing to probe here. This is expected at plugin load.");
+                return;
+            }
             const auto [c, offset] = FindSite(false);
+            if (c.site == 0) {
+                logger::info("Capture:   no call site could be read at plugin load.");
+                return;
+            }
             logger::info("Capture:   16 bytes at the site: {} -> {}", Hex(c.site, 16),
                 c.Ok() ? std::format("all checks OK (+0x{:X})", offset) : "checks FAIL");
         } catch (...) {
@@ -582,9 +639,15 @@ namespace QSO::Capture
         }
 
         logger::warn("Capture: Call-site checks failed: NOT writing there. FALLBACK: hooking HUDMenu vtable slot 0x4 (kNotification only).");
-        REL::Relocation<std::uintptr_t> vtbl{ RE::VTABLE_HUDMenu[0] };
-        const auto vanilla = reinterpret_cast<const std::uintptr_t*>(vtbl.address())[0x4];
-        ProcessMessageHook::func = vtbl.write_vfunc(0x4, ProcessMessageHook::thunk);
+        const auto vtable = HUDMenuVTable();
+        if (vtable == 0 || !Readable(vtable, sizeof(std::uintptr_t) * (kProcessMessageSlot + 1))) {
+            logger::warn("Capture: HUD Menu vtable is not available; capture stays OFF (no hook is written). Every "
+                         "notification line is left to the game untouched. The rest of the UI is unaffected.");
+            return;
+        }
+        REL::Relocation<std::uintptr_t> vtbl{ vtable };
+        const auto vanilla = reinterpret_cast<const std::uintptr_t*>(vtable)[kProcessMessageSlot];
+        ProcessMessageHook::func = vtbl.write_vfunc(kProcessMessageSlot, ProcessMessageHook::thunk);
         const auto previous = ProcessMessageHook::func.address();
         logger::info("Capture:   previous slot 0x4 = {:X}, owner {} ({})", previous, OwnerOf(previous),
             previous == vanilla ? "vanilla" : "NOT vanilla: another mod hooked it first");
