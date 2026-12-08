@@ -37,7 +37,8 @@ add_subdirectory("${QSO_COMMONLIB_DIR}" "${CMAKE_BINARY_DIR}/commonlib" EXCLUDE_
 # not shipped).
 set(QSO_PARTS "all" CACHE STRING "all (quests + game notifications) or notify (game notifications only)")
 set_property(CACHE QSO_PARTS PROPERTY STRINGS all notify)
-set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/History.cpp)
+set(QSO_CORE_SOURCES src/main.cpp src/core/View.cpp src/core/Boxes.cpp src/core/Settings.cpp src/core/History.cpp
+    src/core/SafeAccess.cpp)
 set(QSO_CAPTURE_SOURCES src/capture/Capture.cpp src/capture/B612.cpp)
 set(QSO_QUEST_SOURCES src/quests/InputHook.cpp src/quests/QuestReader.cpp src/quests/Overlay.cpp src/quests/Nearby.cpp
     src/quests/Pins.cpp src/quests/Bounty.cpp src/quests/Ready.cpp)
