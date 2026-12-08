@@ -107,13 +107,15 @@ SKSEPluginInfo(
 
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
-    // Only Skyrim 1.6 and later (Anniversary Edition builds, including 1.7) are supported. Older runtimes (SE 1.5.x)
-    // and Skyrim VR are refused here, before anything reads game memory or the Address Library. The runtime version
-    // comes from SKSE itself; the log folder lookup does not touch the game either.
-    if (const auto runtime = a_skse->RuntimeVersion(); runtime < REL::Version{ 1, 6, 0, 0 }) {
+    // One DLL for Skyrim SE 1.5.97 and the Anniversary Edition builds (1.6.x, 1.7.x). Skyrim VR is refused here,
+    // before anything reads game memory or the Address Library. The runtime version comes from SKSE itself; the log
+    // folder lookup does not touch the game either. The addresses are taken from the Address Library database of the
+    // running executable, so 1.5.97 needs the SE "Address Library for SKSE Plugins" (versionlib-1-5-97-0.bin).
+    // Skyrim VR reports 1.4.x here, so the lower bound rejects it together with the pre-SE runtimes.
+    if (const auto runtime = a_skse->RuntimeVersion(); runtime < REL::Version{ 1, 5, 97, 0 }) {
         SetupLog();
-        logger::error("{} {} needs Skyrim 1.6 or later (Anniversary Edition builds); this game is {}. "
-                      "Not loading: SE 1.5.x and Skyrim VR are not supported.",
+        logger::error("{} {} runs on Skyrim SE 1.5.97 and the Anniversary Edition (1.6.x, 1.7.x); this game is {}. "
+                      "Not loading: Skyrim VR and pre-1.5.97 runtimes are not supported.",
             QSO_DISPLAY_NAME, QSO_VERSION_STRING, runtime.string());
         return false;
     }
